@@ -231,8 +231,8 @@
 
     try {
       if (navigator.vibrate) {
-        // Three gentle vibration bursts matching the 3-second beep pattern
-        navigator.vibrate([180, 120, 180, 420, 180, 120, 180, 420, 180, 120, 180]);
+        // Continuous 3-second vibration
+        navigator.vibrate(ALARM_DURATION_MS);
       }
     } catch {
       // Ignore vibrate errors
