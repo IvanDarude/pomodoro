@@ -2,6 +2,9 @@
   'use strict';
 
   const STORAGE_KEY = 'pomodoro_presets_v1';
+  const NOTIFY_ENABLED_KEY = 'pomodoro_notify_enabled_v1';
+  const NOTIFICATION_TAG = 'pomodoro-done';
+  const NOTIFICATION_AUTO_CLOSE_MS = 5000;
   const DEFAULT_PRESETS = [1, 3, 5];
   const MIN_MINUTES = 1;
   const MAX_MINUTES = 180;
@@ -36,6 +39,9 @@
     document.getElementById('inputPreset2'),
   ];
   const editErrorEl = document.getElementById('editError');
+  const notifyStatusEl = document.getElementById('notifyStatus');
+  const notifyToggleBtn = document.getElementById('notifyToggleBtn');
+  const testNotifyBtn = document.getElementById('testNotifyBtn');
   const testSoundBtn = document.getElementById('testSoundBtn');
   const resetDefaultsBtn = document.getElementById('resetDefaultsBtn');
   const cancelEditBtn = document.getElementById('cancelEditBtn');
@@ -43,6 +49,7 @@
   // App state
   let presets = loadPresets();
   let mode = 'idle'; // 'idle' | 'running' | 'paused' | 'ringing'
+  let selectedMinutes = 0;
   let totalMs = 0;
   let remainingMs = 0;
   let endTimeMs = 0;
@@ -53,6 +60,12 @@
   let activeNodes = [];
   let alarmTimeoutId = null;
   let isTestingSound = false;
+
+  // Notification / Service Worker state
+  let notifyEnabled = loadNotifyEnabled();
+  let swRegistration = null;
+  let notifyCloseTimeoutId = null;
+  let activeFallbackNotification = null;
 
   // Screen Wake Lock
   let wakeLock = null;
@@ -89,6 +102,178 @@
     } catch {
       // Ignore storage write errors
     }
+  }
+
+  function isNotificationSupported() {
+    return typeof window !== 'undefined' && 'Notification' in window;
+  }
+
+  function loadNotifyEnabled() {
+    try {
+      const raw = window.localStorage.getItem(NOTIFY_ENABLED_KEY);
+      if (raw === '1') return true;
+      if (raw === '0') return false;
+    } catch {
+      // Ignore storage read errors
+    }
+    return isNotificationSupported() && Notification.permission === 'granted';
+  }
+
+  function saveNotifyEnabled(enabled) {
+    try {
+      window.localStorage.setItem(NOTIFY_ENABLED_KEY, enabled ? '1' : '0');
+    } catch {
+      // Ignore storage write errors
+    }
+  }
+
+  async function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) return null;
+    try {
+      const reg = await navigator.serviceWorker.register('./sw.js');
+      swRegistration = reg;
+      return reg;
+    } catch {
+      return null;
+    }
+  }
+
+  async function getSwRegistration() {
+    if (swRegistration) return swRegistration;
+    if (!('serviceWorker' in navigator)) return null;
+    try {
+      const existing = await navigator.serviceWorker.getRegistration();
+      if (existing) {
+        swRegistration = existing;
+        return existing;
+      }
+      const registered = await registerServiceWorker();
+      if (registered) return registered;
+      const ready = await navigator.serviceWorker.ready;
+      swRegistration = ready;
+      return ready;
+    } catch {
+      return null;
+    }
+  }
+
+  async function clearPomodoroNotifications() {
+    if (notifyCloseTimeoutId !== null) {
+      clearTimeout(notifyCloseTimeoutId);
+      notifyCloseTimeoutId = null;
+    }
+
+    if (activeFallbackNotification) {
+      try {
+        activeFallbackNotification.close();
+      } catch {
+        // Ignore
+      }
+      activeFallbackNotification = null;
+    }
+
+    try {
+      const reg = await getSwRegistration();
+      if (reg && reg.getNotifications) {
+        const list = await reg.getNotifications({ tag: NOTIFICATION_TAG });
+        list.forEach((notification) => notification.close());
+      }
+    } catch {
+      // Ignore notification cleanup failures
+    }
+  }
+
+  async function sendSystemNotification(title, body) {
+    if (!isNotificationSupported() || Notification.permission !== 'granted') {
+      return false;
+    }
+
+    if (notifyCloseTimeoutId !== null) {
+      clearTimeout(notifyCloseTimeoutId);
+      notifyCloseTimeoutId = null;
+    }
+
+    let sent = false;
+    try {
+      const reg = await getSwRegistration();
+      if (reg && reg.showNotification) {
+        await reg.showNotification(title, {
+          body,
+          icon: './icon.svg',
+          badge: './icon.svg',
+          tag: NOTIFICATION_TAG,
+          renotify: true,
+          vibrate: [300, 150, 300],
+          silent: false,
+        });
+        sent = true;
+      }
+    } catch {
+      // Fallback below
+    }
+
+    if (!sent) {
+      try {
+        if (activeFallbackNotification) {
+          activeFallbackNotification.close();
+        }
+        activeFallbackNotification = new Notification(title, {
+          body,
+          icon: './icon.svg',
+          tag: NOTIFICATION_TAG,
+        });
+        sent = true;
+      } catch {
+        // Notification blocked or unsupported in this context
+      }
+    }
+
+    if (sent) {
+      notifyCloseTimeoutId = window.setTimeout(() => {
+        clearPomodoroNotifications();
+      }, NOTIFICATION_AUTO_CLOSE_MS);
+    }
+
+    return sent;
+  }
+
+  function updateNotifyUI(customMessage, isError = false) {
+    notifyStatusEl.classList.remove('is-active', 'is-error');
+    notifyToggleBtn.classList.remove('is-enabled');
+
+    if (!isNotificationSupported()) {
+      notifyStatusEl.textContent = customMessage || '此瀏覽器不支援通知';
+      notifyStatusEl.classList.add('is-error');
+      notifyToggleBtn.textContent = '無法使用';
+      notifyToggleBtn.disabled = true;
+      testNotifyBtn.disabled = true;
+      return;
+    }
+
+    notifyToggleBtn.disabled = false;
+    testNotifyBtn.disabled = false;
+
+    const permission = Notification.permission;
+    if (permission === 'denied') {
+      notifyStatusEl.textContent = customMessage || '已被封鎖，請到 Chrome 網站設定開啟';
+      notifyStatusEl.classList.add('is-error');
+      notifyToggleBtn.textContent = '已封鎖';
+      return;
+    }
+
+    if (permission === 'granted' && notifyEnabled) {
+      notifyStatusEl.textContent = customMessage || '已開啟（5 秒後自動清除）';
+      notifyStatusEl.classList.add(isError ? 'is-error' : 'is-active');
+      notifyToggleBtn.textContent = '關閉通知';
+      notifyToggleBtn.classList.add('is-enabled');
+      return;
+    }
+
+    notifyStatusEl.textContent = customMessage || '未開啟';
+    if (isError) {
+      notifyStatusEl.classList.add('is-error');
+    }
+    notifyToggleBtn.textContent = '開啟通知';
   }
 
   function formatTime(ms) {
@@ -340,8 +525,10 @@
   function startTimer(minutes) {
     unlockAudio();
     stopAlarmAudioOnly();
+    clearPomodoroNotifications();
     clearTick();
 
+    selectedMinutes = minutes;
     totalMs = minutes * 60 * 1000;
     remainingMs = totalMs;
     endTimeMs = Date.now() + remainingMs;
@@ -377,10 +564,13 @@
     acquireWakeLock();
   }
 
-  function resetToIdle() {
+  function resetToIdle(shouldClearNotification = true) {
     clearTick();
     stopAlarmAudioOnly();
     releaseWakeLock();
+    if (shouldClearNotification) {
+      clearPomodoroNotifications();
+    }
     mode = 'idle';
     totalMs = 0;
     remainingMs = 0;
@@ -395,9 +585,14 @@
     remainingMs = 0;
     renderState();
 
+    if (notifyEnabled && isNotificationSupported() && Notification.permission === 'granted') {
+      const labelMinutes = selectedMinutes > 0 ? selectedMinutes : Math.max(1, Math.round(totalMs / 60000));
+      sendSystemNotification('番茄鐘時間到！', `${labelMinutes} 分鐘計時已完成`);
+    }
+
     playAlarm(() => {
       if (mode === 'ringing') {
-        resetToIdle();
+        resetToIdle(false);
       }
     });
   }
@@ -429,6 +624,7 @@
       input.value = String(presets[idx]);
     });
     updateTestSoundButton();
+    updateNotifyUI();
     editModalEl.hidden = false;
     window.setTimeout(() => {
       presetInputs[0].focus();
@@ -458,8 +654,81 @@
     }
   });
 
-  stopBtn.addEventListener('click', resetToIdle);
-  stopAlarmBtn.addEventListener('click', resetToIdle);
+  stopBtn.addEventListener('click', () => resetToIdle(true));
+  stopAlarmBtn.addEventListener('click', () => resetToIdle(true));
+
+  notifyToggleBtn.addEventListener('click', async () => {
+    if (!isNotificationSupported()) return;
+
+    if (Notification.permission === 'denied') {
+      updateNotifyUI('已被封鎖，請到 Chrome 網站設定開啟', true);
+      return;
+    }
+
+    if (Notification.permission !== 'granted') {
+      try {
+        const result = await Notification.requestPermission();
+        if (result === 'granted') {
+          notifyEnabled = true;
+          saveNotifyEnabled(true);
+          await registerServiceWorker();
+          updateNotifyUI();
+        } else if (result === 'denied') {
+          updateNotifyUI('已被封鎖，請到 Chrome 網站設定開啟', true);
+        } else {
+          updateNotifyUI('尚未允許通知');
+        }
+      } catch {
+        updateNotifyUI('無法要求通知權限', true);
+      }
+      return;
+    }
+
+    notifyEnabled = !notifyEnabled;
+    saveNotifyEnabled(notifyEnabled);
+    if (!notifyEnabled) {
+      clearPomodoroNotifications();
+    }
+    updateNotifyUI();
+  });
+
+  testNotifyBtn.addEventListener('click', async () => {
+    if (!isNotificationSupported()) return;
+
+    if (Notification.permission === 'denied') {
+      updateNotifyUI('已被封鎖，請到 Chrome 網站設定開啟', true);
+      return;
+    }
+
+    if (Notification.permission !== 'granted') {
+      try {
+        const result = await Notification.requestPermission();
+        if (result === 'denied') {
+          updateNotifyUI('已被封鎖，請到 Chrome 網站設定開啟', true);
+          return;
+        }
+        if (result !== 'granted') {
+          updateNotifyUI('尚未允許通知');
+          return;
+        }
+      } catch {
+        updateNotifyUI('無法要求通知權限', true);
+        return;
+      }
+    }
+
+    notifyEnabled = true;
+    saveNotifyEnabled(true);
+    const sent = await sendSystemNotification(
+      '番茄鐘測試通知',
+      '手環震動就代表設定成功！5 秒後自動清除'
+    );
+    if (sent) {
+      updateNotifyUI('已送出測試通知（5 秒後自動清除）');
+    } else {
+      updateNotifyUI('送出失敗，請確認瀏覽器通知權限', true);
+    }
+  });
 
   editBtn.addEventListener('click', openEditModal);
   cancelEditBtn.addEventListener('click', closeEditModal);
@@ -523,6 +792,8 @@
   });
 
   // Initial render
+  registerServiceWorker();
   renderPresets();
   renderState();
+  updateNotifyUI();
 })();

@@ -9,7 +9,7 @@
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon.svg">
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=2">
 </head>
 <body>
   <main class="app" id="app">
@@ -105,6 +105,17 @@
           </label>
         </div>
 
+        <div class="notify-box">
+          <div class="notify-header">
+            <span class="notify-title">手機通知（推手環）</span>
+            <span class="notify-status" id="notifyStatus">未開啟</span>
+          </div>
+          <div class="notify-actions">
+            <button type="button" class="utility-btn" id="notifyToggleBtn">開啟通知</button>
+            <button type="button" class="utility-btn" id="testNotifyBtn">測試通知（測手環）</button>
+          </div>
+        </div>
+
         <p class="edit-error" id="editError" role="alert" hidden></p>
 
         <div class="utility-row">
@@ -120,6 +131,6 @@
     </div>
   </div>
 
-  <script src="app.js" defer></script>
+  <script src="app.js?v=2" defer></script>
 </body>
 </html>

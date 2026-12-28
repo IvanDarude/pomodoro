@@ -368,6 +368,9 @@ button {
   z-index: 1;
   width: 100%;
   max-width: 440px;
+  max-height: 90vh;
+  max-height: 90dvh;
+  overflow-y: auto;
   background: var(--surface);
   border-radius: 24px 24px 0 0;
   padding: 12px 22px max(24px, calc(env(safe-area-inset-bottom) + 16px));
@@ -468,6 +471,50 @@ button {
   min-width: 28px;
 }
 
+.notify-box {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.notify-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.notify-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.notify-status {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-align: right;
+}
+
+.notify-status.is-active {
+  color: #16A34A;
+}
+
+.notify-status.is-error {
+  color: var(--accent-dark);
+}
+
+.notify-actions {
+  display: flex;
+  gap: 8px;
+}
+
 .edit-error {
   margin: 12px 0 0;
   padding: 10px 12px;
@@ -506,6 +553,12 @@ button {
   background: var(--accent-soft);
   border-color: var(--accent);
   color: var(--accent-dark);
+}
+
+.utility-btn.is-enabled {
+  background: #ECFDF5;
+  border-color: #86EFAC;
+  color: #15803D;
 }
 
 .modal-actions {
