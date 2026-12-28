@@ -1,0 +1,17 @@
+{
+  "name": "番茄鐘",
+  "short_name": "番茄鐘",
+  "description": "簡潔清爽的手機網頁版番茄鐘",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#F6F8FB",
+  "theme_color": "#F6F8FB",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
