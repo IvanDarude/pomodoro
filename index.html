@@ -9,7 +9,7 @@
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon.svg">
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="styles.css?v=2">
+  <link rel="stylesheet" href="styles.css?v=3">
 </head>
 <body>
   <main class="app" id="app">
@@ -76,33 +76,39 @@
     <div class="modal-sheet">
       <div class="modal-handle" aria-hidden="true"></div>
       <h2 class="modal-title" id="editModalTitle">編輯計時時間</h2>
-      <p class="modal-desc">可設定 1 到 180 分鐘，設定會自動儲存在手機瀏覽器中。</p>
+      <p class="modal-desc">可自由設定「分」與「秒」（例如 0 分 30 秒），最長 180 分鐘。</p>
 
       <form id="editForm" novalidate>
         <div class="field-list">
-          <label class="field-row" for="inputPreset0">
+          <div class="field-row">
             <span class="field-label">按鍵 1</span>
             <div class="field-input-wrap">
-              <input type="number" id="inputPreset0" inputmode="numeric" min="1" max="180" step="1" required>
-              <span class="field-suffix">分鐘</span>
+              <input type="number" id="inputMin0" inputmode="numeric" min="0" max="180" step="1" aria-label="按鍵 1 分鐘">
+              <span class="field-suffix">分</span>
+              <input type="number" id="inputSec0" inputmode="numeric" min="0" max="59" step="1" aria-label="按鍵 1 秒數">
+              <span class="field-suffix">秒</span>
             </div>
-          </label>
+          </div>
 
-          <label class="field-row" for="inputPreset1">
+          <div class="field-row">
             <span class="field-label">按鍵 2</span>
             <div class="field-input-wrap">
-              <input type="number" id="inputPreset1" inputmode="numeric" min="1" max="180" step="1" required>
-              <span class="field-suffix">分鐘</span>
+              <input type="number" id="inputMin1" inputmode="numeric" min="0" max="180" step="1" aria-label="按鍵 2 分鐘">
+              <span class="field-suffix">分</span>
+              <input type="number" id="inputSec1" inputmode="numeric" min="0" max="59" step="1" aria-label="按鍵 2 秒數">
+              <span class="field-suffix">秒</span>
             </div>
-          </label>
+          </div>
 
-          <label class="field-row" for="inputPreset2">
+          <div class="field-row">
             <span class="field-label">按鍵 3</span>
             <div class="field-input-wrap">
-              <input type="number" id="inputPreset2" inputmode="numeric" min="1" max="180" step="1" required>
-              <span class="field-suffix">分鐘</span>
+              <input type="number" id="inputMin2" inputmode="numeric" min="0" max="180" step="1" aria-label="按鍵 3 分鐘">
+              <span class="field-suffix">分</span>
+              <input type="number" id="inputSec2" inputmode="numeric" min="0" max="59" step="1" aria-label="按鍵 3 秒數">
+              <span class="field-suffix">秒</span>
             </div>
-          </label>
+          </div>
         </div>
 
         <div class="notify-box">
@@ -131,6 +137,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=2" defer></script>
+  <script src="app.js?v=3" defer></script>
 </body>
 </html>

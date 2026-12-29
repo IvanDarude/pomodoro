@@ -1,13 +1,15 @@
 (() => {
   'use strict';
 
-  const STORAGE_KEY = 'pomodoro_presets_v1';
+  const STORAGE_KEY = 'pomodoro_presets_v2';
+  const LEGACY_STORAGE_KEY = 'pomodoro_presets_v1';
   const NOTIFY_ENABLED_KEY = 'pomodoro_notify_enabled_v1';
   const NOTIFICATION_TAG = 'pomodoro-done';
   const NOTIFICATION_AUTO_CLOSE_MS = 5000;
-  const DEFAULT_PRESETS = [1, 3, 5];
-  const MIN_MINUTES = 1;
+  const DEFAULT_PRESETS = [60, 180, 300]; // total seconds: 1m, 3m, 5m
+  const MIN_SECONDS = 1;
   const MAX_MINUTES = 180;
+  const MAX_SECONDS = MAX_MINUTES * 60;
   const ALARM_DURATION_MS = 3000;
   const TICK_INTERVAL_MS = 100;
   const RING_RADIUS = 106;
@@ -33,10 +35,15 @@
   const editModalEl = document.getElementById('editModal');
   const modalBackdropEl = document.getElementById('modalBackdrop');
   const editFormEl = document.getElementById('editForm');
-  const presetInputs = [
-    document.getElementById('inputPreset0'),
-    document.getElementById('inputPreset1'),
-    document.getElementById('inputPreset2'),
+  const presetMinInputs = [
+    document.getElementById('inputMin0'),
+    document.getElementById('inputMin1'),
+    document.getElementById('inputMin2'),
+  ];
+  const presetSecInputs = [
+    document.getElementById('inputSec0'),
+    document.getElementById('inputSec1'),
+    document.getElementById('inputSec2'),
   ];
   const editErrorEl = document.getElementById('editError');
   const notifyStatusEl = document.getElementById('notifyStatus');
@@ -49,7 +56,7 @@
   // App state
   let presets = loadPresets();
   let mode = 'idle'; // 'idle' | 'running' | 'paused' | 'ringing'
-  let selectedMinutes = 0;
+  let selectedSeconds = 0;
   let totalMs = 0;
   let remainingMs = 0;
   let endTimeMs = 0;
@@ -74,21 +81,35 @@
   ringProgressEl.style.strokeDasharray = `${RING_CIRCUMFERENCE} ${RING_CIRCUMFERENCE}`;
   ringProgressEl.style.strokeDashoffset = `${RING_CIRCUMFERENCE}`;
 
-  function isValidMinutes(value) {
-    return Number.isInteger(value) && value >= MIN_MINUTES && value <= MAX_MINUTES;
+  function isValidTotalSeconds(value) {
+    return Number.isInteger(value) && value >= MIN_SECONDS && value <= MAX_SECONDS;
   }
 
   function loadPresets() {
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (!raw) return [...DEFAULT_PRESETS];
-      const parsed = JSON.parse(raw);
-      if (
-        Array.isArray(parsed) &&
-        parsed.length === 3 &&
-        parsed.every((n) => typeof n === 'number' && isValidMinutes(n))
-      ) {
-        return parsed;
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (
+          Array.isArray(parsed) &&
+          parsed.length === 3 &&
+          parsed.every((n) => typeof n === 'number' && isValidTotalSeconds(n))
+        ) {
+          return parsed;
+        }
+      }
+
+      // Migrate legacy v1 presets stored in whole minutes
+      const legacyRaw = window.localStorage.getItem(LEGACY_STORAGE_KEY);
+      if (legacyRaw) {
+        const legacyParsed = JSON.parse(legacyRaw);
+        if (
+          Array.isArray(legacyParsed) &&
+          legacyParsed.length === 3 &&
+          legacyParsed.every((n) => typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= MAX_MINUTES)
+        ) {
+          return legacyParsed.map((m) => m * 60);
+        }
       }
     } catch {
       // Ignore storage read errors in restricted in-app browsers
@@ -283,12 +304,38 @@
     return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
   }
 
+  function formatDurationLabel(totalSeconds) {
+    const mins = Math.floor(totalSeconds / 60);
+    const secs = totalSeconds % 60;
+    if (mins > 0 && secs === 0) return `${mins} 分鐘`;
+    if (mins === 0) return `${secs} 秒`;
+    return `${mins} 分 ${secs} 秒`;
+  }
+
   function renderPresets() {
     presetBtns.forEach((btn, idx) => {
-      const mins = presets[idx];
+      const totalSec = presets[idx];
+      const mins = Math.floor(totalSec / 60);
+      const secs = totalSec % 60;
       const valueEl = btn.querySelector('.preset-value');
-      if (valueEl) valueEl.textContent = String(mins);
-      btn.setAttribute('aria-label', `開始 ${mins} 分鐘計時`);
+      const unitEl = btn.querySelector('.preset-unit');
+
+      if (valueEl && unitEl) {
+        if (mins > 0 && secs === 0) {
+          valueEl.textContent = String(mins);
+          valueEl.classList.remove('is-mixed');
+          unitEl.textContent = '分鐘';
+        } else if (mins === 0) {
+          valueEl.textContent = String(secs);
+          valueEl.classList.remove('is-mixed');
+          unitEl.textContent = '秒';
+        } else {
+          valueEl.textContent = `${mins}:${String(secs).padStart(2, '0')}`;
+          valueEl.classList.add('is-mixed');
+          unitEl.textContent = '分:秒';
+        }
+      }
+      btn.setAttribute('aria-label', `開始 ${formatDurationLabel(totalSec)}計時`);
     });
   }
 
@@ -522,14 +569,14 @@
     document.title = `${formatted} - ${BASE_TITLE}`;
   }
 
-  function startTimer(minutes) {
+  function startTimer(seconds) {
     unlockAudio();
     stopAlarmAudioOnly();
     clearPomodoroNotifications();
     clearTick();
 
-    selectedMinutes = minutes;
-    totalMs = minutes * 60 * 1000;
+    selectedSeconds = seconds;
+    totalMs = seconds * 1000;
     remainingMs = totalMs;
     endTimeMs = Date.now() + remainingMs;
     mode = 'running';
@@ -586,8 +633,8 @@
     renderState();
 
     if (notifyEnabled && isNotificationSupported() && Notification.permission === 'granted') {
-      const labelMinutes = selectedMinutes > 0 ? selectedMinutes : Math.max(1, Math.round(totalMs / 60000));
-      sendSystemNotification('番茄鐘時間到！', `${labelMinutes} 分鐘計時已完成`);
+      const labelSec = selectedSeconds > 0 ? selectedSeconds : Math.max(1, Math.round(totalMs / 1000));
+      sendSystemNotification('番茄鐘時間到！', `${formatDurationLabel(labelSec)}計時已完成`);
     }
 
     playAlarm(() => {
@@ -620,16 +667,13 @@
 
   function openEditModal() {
     clearEditError();
-    presetInputs.forEach((input, idx) => {
-      input.value = String(presets[idx]);
+    presets.forEach((totalSec, idx) => {
+      presetMinInputs[idx].value = String(Math.floor(totalSec / 60));
+      presetSecInputs[idx].value = String(totalSec % 60);
     });
     updateTestSoundButton();
     updateNotifyUI();
     editModalEl.hidden = false;
-    window.setTimeout(() => {
-      presetInputs[0].focus();
-      presetInputs[0].select();
-    }, 60);
   }
 
   function closeEditModal() {
@@ -734,10 +778,17 @@
   cancelEditBtn.addEventListener('click', closeEditModal);
   modalBackdropEl.addEventListener('click', closeEditModal);
 
+  [...presetMinInputs, ...presetSecInputs].forEach((input) => {
+    input.addEventListener('focus', () => {
+      input.select();
+    });
+  });
+
   resetDefaultsBtn.addEventListener('click', () => {
     clearEditError();
-    presetInputs.forEach((input, idx) => {
-      input.value = String(DEFAULT_PRESETS[idx]);
+    DEFAULT_PRESETS.forEach((totalSec, idx) => {
+      presetMinInputs[idx].value = String(Math.floor(totalSec / 60));
+      presetSecInputs[idx].value = String(totalSec % 60);
     });
   });
 
@@ -759,15 +810,38 @@
     event.preventDefault();
     const nextValues = [];
 
-    for (let i = 0; i < presetInputs.length; i += 1) {
-      const raw = presetInputs[i].value.trim();
-      const num = Number(raw);
-      if (raw === '' || !isValidMinutes(num)) {
-        showEditError(`按鍵 ${i + 1} 請輸入 ${MIN_MINUTES} 到 ${MAX_MINUTES} 之間的整數分鐘。`);
-        presetInputs[i].focus();
+    for (let i = 0; i < presetMinInputs.length; i += 1) {
+      const minRaw = presetMinInputs[i].value.trim();
+      const secRaw = presetSecInputs[i].value.trim();
+      const minVal = minRaw === '' ? 0 : Number(minRaw);
+      const secVal = secRaw === '' ? 0 : Number(secRaw);
+
+      if (!Number.isInteger(minVal) || minVal < 0 || minVal > MAX_MINUTES) {
+        showEditError(`按鍵 ${i + 1} 的分鐘請輸入 0 到 ${MAX_MINUTES}。`);
+        presetMinInputs[i].focus();
         return;
       }
-      nextValues.push(num);
+
+      if (!Number.isInteger(secVal) || secVal < 0 || secVal > 59) {
+        showEditError(`按鍵 ${i + 1} 的秒數請輸入 0 到 59。`);
+        presetSecInputs[i].focus();
+        return;
+      }
+
+      const totalSec = minVal * 60 + secVal;
+      if (totalSec < MIN_SECONDS) {
+        showEditError(`按鍵 ${i + 1} 的時間至少需為 1 秒。`);
+        presetSecInputs[i].focus();
+        return;
+      }
+
+      if (totalSec > MAX_SECONDS) {
+        showEditError(`按鍵 ${i + 1} 最長不可超過 ${MAX_MINUTES} 分鐘。`);
+        presetMinInputs[i].focus();
+        return;
+      }
+
+      nextValues.push(totalSec);
     }
 
     presets = nextValues;

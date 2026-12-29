@@ -252,6 +252,10 @@ button {
   color: var(--text);
 }
 
+.preset-value.is-mixed {
+  font-size: 24px;
+}
+
 .preset-unit {
   font-size: 13px;
   font-weight: 500;
@@ -436,11 +440,11 @@ button {
 .field-input-wrap {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .field-input-wrap input {
-  width: 84px;
+  width: 58px;
   height: 40px;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -468,7 +472,11 @@ button {
 .field-suffix {
   font-size: 14px;
   color: var(--text-muted);
-  min-width: 28px;
+  min-width: auto;
+}
+
+.field-suffix:not(:last-child) {
+  margin-right: 4px;
 }
 
 .notify-box {
